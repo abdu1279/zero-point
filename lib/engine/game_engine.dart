@@ -370,7 +370,39 @@ class GameEngine extends ChangeNotifier {
     if (paused || gameOver || activePuzzle != null || activeCinematic != null) {
       return;
     }
-    jumpBufferTimer = 0.14;
+    jumpBufferTimer = 0.20;
+    // Execute immediately on the same frame if grounded, in coyote time, or climbing
+    if (onGround || coyoteTimer > 0 || onClimbable) {
+      _performGroundJump();
+    } else if (airJumpsLeft > 0) {
+      _performAirJump();
+    }
+  }
+
+  void _performGroundJump() {
+    if (isCrouching || isSliding) {
+      isCrouching = false;
+      isSliding = false;
+      if (ph != 62.0) {
+        py -= (62.0 - ph);
+        ph = 62.0;
+      }
+    }
+    onClimbable = false;
+    onGround = false;
+    coyoteTimer = 0;
+    jumpBufferTimer = 0;
+    vy = -620;
+    AudioService.instance.playSfx('sfx_jump.wav');
+    _spawnBurst(px + pw / 2, py + ph, 8, Colors.white70, speed: 110);
+  }
+
+  void _performAirJump() {
+    airJumpsLeft--;
+    jumpBufferTimer = 0;
+    vy = -565;
+    AudioService.instance.playSfx('sfx_jump.wav', volumeScale: 1.1);
+    _spawnBurst(px + pw / 2, py + ph, 12, sector.accentColor, speed: 150);
   }
 
   void triggerMelee() {
@@ -632,25 +664,15 @@ class GameEngine extends ChangeNotifier {
 
       // Gravity
       if (dashTimer <= 0) {
-        vy = (vy + 1480 * dt).clamp(-900.0, 820.0);
+        vy = (vy + 1420 * dt).clamp(-900.0, 820.0);
       }
 
-      // Jump execution (coyote time + double jump)
+      // Buffered jump execution (coyote time + double jump)
       if (jumpBufferTimer > 0) {
-        if (coyoteTimer > 0) {
-          vy = -575;
-          onGround = false;
-          coyoteTimer = 0;
-          jumpBufferTimer = 0;
-          isSliding = false;
-          AudioService.instance.playSfx('sfx_jump.wav');
-          _spawnBurst(px + pw / 2, py + ph, 6, Colors.white54, speed: 90);
+        if (onGround || coyoteTimer > 0) {
+          _performGroundJump();
         } else if (airJumpsLeft > 0) {
-          vy = -530;
-          airJumpsLeft--;
-          jumpBufferTimer = 0;
-          AudioService.instance.playSfx('sfx_jump.wav', volumeScale: 1.1);
-          _spawnBurst(px + pw / 2, py + ph, 10, sector.accentColor, speed: 140);
+          _performAirJump();
         }
       }
     }
@@ -685,7 +707,7 @@ class GameEngine extends ChangeNotifier {
           py = p.rect.top - ph;
           vy = 0;
           onGround = true;
-          coyoteTimer = 0.11;
+          coyoteTimer = 0.16;
           airJumpsLeft = saveData.hasDoubleJump ? 1 : 0;
           // Ride moving platforms smoothly
           if (p.def.isMoving) {

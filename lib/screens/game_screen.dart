@@ -29,6 +29,7 @@ class _GameScreenState extends State<GameScreen>
   late Ticker _ticker;
   Duration _lastElapsed = Duration.zero;
   ui.Image? _bgImage;
+  final Map<String, ui.Image> _heroSprites = {};
   int _loadedBgSector = -1;
   bool _showCodex = false;
   Size _viewportSize = const Size(1280, 720);
@@ -40,7 +41,23 @@ class _GameScreenState extends State<GameScreen>
     _engine = GameEngine(widget.initialSave);
     _engine.addListener(_onEngineUpdate);
     _loadSectorBackground(_engine.sector.index);
+    _loadHeroSprites();
     _ticker = createTicker(_onTick)..start();
+  }
+
+  Future<void> _loadHeroSprites() async {
+    const keys = ['idle', 'run', 'jump', 'attack', 'crouch'];
+    for (final k in keys) {
+      try {
+        final data = await rootBundle.load('assets/images/hero_$k.png');
+        final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
+        final frame = await codec.getNextFrame();
+        if (mounted) {
+          _heroSprites[k] = frame.image;
+        }
+      } catch (_) {}
+    }
+    if (mounted) setState(() {});
   }
 
   void _onEngineUpdate() {
@@ -129,7 +146,11 @@ class _GameScreenState extends State<GameScreen>
                   // 2.5D Game World Canvas
                   RepaintBoundary(
                     child: CustomPaint(
-                      painter: GameRenderer(engine: _engine, bgImage: _bgImage),
+                      painter: GameRenderer(
+                        engine: _engine,
+                        bgImage: _bgImage,
+                        heroSprites: _heroSprites,
+                      ),
                       size: _viewportSize,
                     ),
                   ),

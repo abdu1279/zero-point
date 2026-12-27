@@ -9,9 +9,13 @@ import 'game_engine.dart';
 class GameRenderer extends CustomPainter {
   final GameEngine engine;
   final ui.Image? bgImage;
+  final Map<String, ui.Image> heroSprites;
 
-  GameRenderer({required this.engine, required this.bgImage})
-      : super(repaint: engine);
+  GameRenderer({
+    required this.engine,
+    required this.bgImage,
+    this.heroSprites = const {},
+  }) : super(repaint: engine);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -485,124 +489,120 @@ class GameRenderer extends CustomPainter {
     canvas.scale(f, 1.0);
 
     final isLow = engine.isCrouching || engine.isSliding;
-    final walkCycle = (engine.animState == PlayerAnimState.walk ||
-            engine.animState == PlayerAnimState.run)
-        ? math.sin(t * (engine.animState == PlayerAnimState.run ? 14 : 9))
+    final isMoving = engine.animState == PlayerAnimState.walk ||
+        engine.animState == PlayerAnimState.run;
+    final runCycle = isMoving
+        ? math.sin(t * (engine.animState == PlayerAnimState.run ? 15 : 10))
         : 0.0;
     final bob = engine.animState == PlayerAnimState.idle
-        ? math.sin(t * 3.2) * 1.5
-        : walkCycle.abs() * 2.5;
+        ? math.sin(t * 3.0) * 1.4
+        : (isMoving ? runCycle.abs() * 3.2 : 0.0);
 
-    // Shadow on ground
+    // Ground contact shadow
     if (engine.onGround) {
       canvas.drawOval(
-        Rect.fromCenter(center: const Offset(0, 0), width: 32, height: 8),
-        Paint()..color = Colors.black.withValues(alpha: 0.45),
+        Rect.fromCenter(
+            center: const Offset(0, 1), width: isLow ? 52 : 38, height: 9),
+        Paint()..color = Colors.black.withValues(alpha: 0.55),
       );
     }
 
-    // Jetpack thruster flame when jumping or dashing
-    if (!engine.onGround && engine.vy < 0 || engine.dashTimer > 0) {
+    // Select the matching 3D-rendered hero sprite
+    String spriteKey = 'idle';
+    if (engine.meleeTimer > 0) {
+      spriteKey = 'attack';
+    } else if (isLow) {
+      spriteKey = 'crouch';
+    } else if (!engine.onGround) {
+      spriteKey = 'jump';
+    } else if (isMoving) {
+      spriteKey = 'run';
+    }
+
+    final ui.Image? sprite = heroSprites[spriteKey] ?? heroSprites['idle'];
+
+    // Jetpack thruster glow when jumping or phase-dashing
+    if ((!engine.onGround && engine.vy < 0) || engine.dashTimer > 0) {
       canvas.drawOval(
-        Rect.fromCenter(center: Offset(-12, isLow ? -16 : -26), width: 10, height: 18),
-        Paint()..color = sector.accentColor.withValues(alpha: 0.85),
+        Rect.fromCenter(center: const Offset(-18, -32), width: 16, height: 24),
+        Paint()
+          ..color = const Color(0xFF00E5FF).withValues(alpha: 0.55)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8),
       );
     }
 
-    final suitDark = Paint()..color = const Color(0xFF1E293B);
-    final suitArmor = Paint()..color = const Color(0xFFCBD5E1);
-    final visorGlow = Paint()..color = const Color(0xFF00F0FF);
+    if (sprite != null) {
+      // Dynamic squash/stretch & stride lean for fluid 60fps animation
+      double scaleX = 1.0;
+      double scaleY = 1.0;
+      double tilt = 0.0;
 
-    if (isLow) {
-      // Crouched / Sliding sleek silhouette
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(const Rect.fromLTWH(-18, -24, 34, 20), const Radius.circular(8)),
-        suitDark,
-      );
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(const Rect.fromLTWH(-10, -22, 20, 12), const Radius.circular(5)),
-        suitArmor,
-      );
-      // Helmet
-      canvas.drawCircle(const Offset(10, -28), 10, suitArmor);
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(const Rect.fromLTWH(11, -32, 9, 6), const Radius.circular(3)),
-        visorGlow,
-      );
-    } else {
-      // Articulated Legs
-      final legSwing = walkCycle * 11;
-      final legPaint = Paint()
-        ..color = const Color(0xFF334155)
-        ..strokeWidth = 6.5
-        ..strokeCap = StrokeCap.round;
-      canvas.drawLine(Offset(-3, -24 - bob), Offset(-4 - legSwing, -2), legPaint);
-      canvas.drawLine(Offset(3, -24 - bob), Offset(4 + legSwing, -2), legPaint);
+      if (engine.landAnimTimer > 0) {
+        scaleX = 1.12;
+        scaleY = 0.88;
+      } else if (!engine.onGround && engine.vy < -120) {
+        scaleX = 0.94;
+        scaleY = 1.07;
+      } else if (isMoving) {
+        tilt = 0.04 + runCycle * 0.045;
+      }
 
-      // Torso Exo-Suit + Backpack
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-            Rect.fromLTWH(-14, -46 - bob, 9, 20), const Radius.circular(3)),
-        suitDark,
-      );
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-            Rect.fromLTWH(-9, -48 - bob, 19, 26), const Radius.circular(5)),
-        suitDark,
-      );
-      // Chest armor plate + core LED
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-            Rect.fromLTWH(-6, -45 - bob, 14, 13), const Radius.circular(3)),
-        suitArmor,
-      );
-      canvas.drawCircle(Offset(2, -39 - bob), 2.8, visorGlow);
+      final targetH = isLow ? 48.0 : 76.0;
+      final aspect = sprite.width / sprite.height;
+      final drawW = targetH * aspect;
+      final drawH = targetH;
 
-      // Helmet + Glowing Cyan Visor
-      canvas.drawCircle(Offset(1, -55 - bob), 10.5, suitArmor);
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-            Rect.fromLTWH(2, -59 - bob, 10, 6.5), const Radius.circular(3)),
-        visorGlow,
-      );
-
-      // Front Arm + Weapon
-      final armAngle = engine.meleeTimer > 0
-          ? -1.1 + (0.24 - engine.meleeTimer) * 9.0
-          : (engine.shootCooldown > 0.1 ? 0.0 : walkCycle * 0.45);
       canvas.save();
-      canvas.translate(2, -42 - bob);
-      canvas.rotate(armAngle);
-      canvas.drawLine(
-        Offset.zero,
-        const Offset(14, 4),
-        Paint()
-          ..color = const Color(0xFF94A3B8)
-          ..strokeWidth = 5
-          ..strokeCap = StrokeCap.round,
-      );
-      if (engine.saveData.hasEnergyWeapon) {
-        canvas.drawRect(
-          const Rect.fromLTWH(10, 0, 14, 6),
-          Paint()..color = const Color(0xFF0EA5E9),
+      canvas.translate(0, -bob);
+      canvas.rotate(tilt);
+      canvas.scale(scaleX, scaleY);
+
+      // Subtle cyan rim aura so the 3D hero pops cleanly against dark 2.5D backdrops
+      if (quality != GraphicsQuality.low) {
+        canvas.drawOval(
+          Rect.fromCenter(
+              center: Offset(0, -drawH * 0.52),
+              width: drawW * 0.85,
+              height: drawH * 0.85),
+          Paint()
+            ..color = sector.accentColor.withValues(alpha: 0.14)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 14),
         );
       }
+
+      // Offset slightly forward during melee lunge
+      final xOffset = spriteKey == 'attack' ? 12.0 : 0.0;
+      canvas.drawImageRect(
+        sprite,
+        Rect.fromLTWH(0, 0, sprite.width.toDouble(), sprite.height.toDouble()),
+        Rect.fromLTWH(-drawW / 2 + xOffset, -drawH + 2, drawW, drawH),
+        Paint()..filterQuality = FilterQuality.high,
+      );
       canvas.restore();
+    } else {
+      // Fallback silhouette while asset loads (first frame)
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+            Rect.fromLTWH(-14, -engine.ph, 28, engine.ph),
+            const Radius.circular(6)),
+        Paint()..color = const Color(0xFF334155),
+      );
     }
 
-    // Melee Plasma Blade Slash Arc
+    // Melee Plasma Blade Slash Arc overlay
     if (engine.meleeTimer > 0) {
-      final p = Paint()
-        ..color = sector.accentColor.withValues(alpha: (engine.meleeTimer / 0.24).clamp(0.0, 1.0))
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 7
-        ..strokeCap = StrokeCap.round;
+      final alpha = (engine.meleeTimer / 0.24).clamp(0.0, 1.0);
       canvas.drawArc(
-        Rect.fromCenter(center: const Offset(12, -34), width: 68, height: 58),
+        Rect.fromCenter(center: const Offset(20, -38), width: 76, height: 64),
         -1.15,
         2.1,
         false,
-        p,
+        Paint()
+          ..color = const Color(0xFF00F0FF).withValues(alpha: alpha * 0.85)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 6
+          ..strokeCap = StrokeCap.round
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
       );
     }
 
